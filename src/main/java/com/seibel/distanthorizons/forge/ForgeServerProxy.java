@@ -21,6 +21,7 @@ import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
 import com.seibel.distanthorizons.common.AbstractModInitializer;
+import com.seibel.distanthorizons.common.compat.CubicChunksCompat;
 import com.seibel.distanthorizons.common.util.ProxyUtil;
 import com.seibel.distanthorizons.common.wrappers.chunk.ChunkWrapper;
 import com.seibel.distanthorizons.common.wrappers.misc.ServerPlayerWrapper;
@@ -165,6 +166,9 @@ public class ForgeServerProxy implements AbstractModInitializer.IEventProxy {
         if (!(event.world instanceof WorldServer)) {
             return;
         }
+        if (CubicChunksCompat.isCubicChunk(event.getChunk())) {
+            return;
+        }
         ILevelWrapper levelWrapper = ProxyUtil.getLevelWrapper(GetEventLevel(event));
         ChunkWrapper chunk = new ChunkWrapper(event.getChunk(), levelWrapper);
         if (chunk.isChunkReady()) {
@@ -181,8 +185,10 @@ public class ForgeServerProxy implements AbstractModInitializer.IEventProxy {
         }
         ILevelWrapper levelWrapper = ProxyUtil.getLevelWrapper(GetEventLevel(event));
         Chunk chunk = event.getChunk();
-        ChunkWrapper chunkWrapper = new ChunkWrapper(chunk, levelWrapper);
-        ServerApi.INSTANCE.serverChunkSaveEvent(chunkWrapper, levelWrapper);
+        if (!CubicChunksCompat.isCubicChunk(chunk)) {
+            ChunkWrapper chunkWrapper = new ChunkWrapper(chunk, levelWrapper);
+            ServerApi.INSTANCE.serverChunkSaveEvent(chunkWrapper, levelWrapper);
+        }
 
         LongOpenHashSet pendingChunks = chunksPendingResetByWorld.get(event.world);
         long chunkKey = ChunkCoordIntPair.chunkXZ2Int(chunk.xPosition, chunk.zPosition);
@@ -245,7 +251,9 @@ public class ForgeServerProxy implements AbstractModInitializer.IEventProxy {
         schedule(false, () -> {
             Chunk chunk = event.world.getChunkFromBlockCoords(event.x, event.z);
             ChunkWrapper chunkWrapper = new ChunkWrapper(chunk, wrappedLevel);
-            SharedApi.INSTANCE.applyChunkUpdate(chunkWrapper, wrappedLevel, true);
+            if (chunkWrapper.isChunkReady()) {
+                SharedApi.INSTANCE.applyChunkUpdate(chunkWrapper, wrappedLevel, true);
+            }
             return null;
         });
     }

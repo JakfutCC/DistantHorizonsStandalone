@@ -29,6 +29,7 @@ import com.seibel.distanthorizons.api.interfaces.block.IDhApiBlockStateWrapper;
 import com.seibel.distanthorizons.api.interfaces.render.IDhApiCustomRenderRegister;
 import com.seibel.distanthorizons.api.objects.DhApiResult;
 import com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource;
+import com.seibel.distanthorizons.common.compat.CubicChunksCompat;
 import com.seibel.distanthorizons.core.level.IDhLevel;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
@@ -76,7 +77,8 @@ public class ServerLevelWrapper implements IServerLevelWrapper {
     @Override
     public String getDimensionName() {
         return DimensionTypeWrapper.getDimensionTypeWrapper(this.level.provider.dimensionId)
-            .getName() + ":" + this.level.provider.dimensionId;
+            .getName() + ":"
+            + this.level.provider.dimensionId;
     }
 
     @Override
@@ -112,12 +114,12 @@ public class ServerLevelWrapper implements IServerLevelWrapper {
 
     @Override
     public int getMaxHeight() {
-        return this.level.getHeight();
+        return CubicChunksCompat.getMaxHeight(this.level);
     }
 
     @Override
     public int getMinHeight() {
-        return 0;
+        return CubicChunksCompat.getMinHeight(this.level);
     }
 
     @Override

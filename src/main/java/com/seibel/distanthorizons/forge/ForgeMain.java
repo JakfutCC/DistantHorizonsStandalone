@@ -25,6 +25,7 @@ import net.minecraftforge.common.ForgeChunkManager;
 
 import com.seibel.distanthorizons.common.AbstractModInitializer;
 import com.seibel.distanthorizons.common.DummyC2MEHandler;
+import com.seibel.distanthorizons.common.compat.CubicChunksCompat;
 import com.seibel.distanthorizons.core.api.internal.ServerApi;
 import com.seibel.distanthorizons.core.dependencyInjection.ModAccessorInjector;
 import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
@@ -80,6 +81,7 @@ public class ForgeMain extends AbstractModInitializer {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        CubicChunksCompat.registerEvents();
         if (FMLCommonHandler.instance()
             .getEffectiveSide()
             .isClient()) {

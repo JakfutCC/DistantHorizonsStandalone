@@ -17,6 +17,7 @@ import net.minecraftforge.common.ForgeChunkManager;
 import org.jetbrains.annotations.Nullable;
 
 import com.seibel.distanthorizons.api.DhApi;
+import com.seibel.distanthorizons.common.compat.CubicChunksCompat;
 import com.seibel.distanthorizons.common.wrappers.chunk.ChunkWrapper;
 import com.seibel.distanthorizons.core.api.internal.ClientApi;
 import com.seibel.distanthorizons.core.api.internal.SharedApi;
@@ -239,7 +240,10 @@ public class InternalServerGenerator {
             if (ForgeMain.isHodgePodgeInstalled) {
                 HodgePodgeCompat.preventChunkSimulation(params.mcServerLevel, chunkPos.x, chunkPos.z, true);
             }
-            ForgeChunkManager.forceChunk(DH_SERVER_GEN_TICKET, new ChunkCoordIntPair(chunkPos.x, chunkPos.z));
+            if (!CubicChunksCompat
+                .forceGenerationColumn(params.mcServerLevel, DH_SERVER_GEN_TICKET, chunkPos.x, chunkPos.z)) {
+                ForgeChunkManager.forceChunk(DH_SERVER_GEN_TICKET, new ChunkCoordIntPair(chunkPos.x, chunkPos.z));
+            }
 
             for (int i = -1; i <= 1; i++) {
                 for (int j = -1; j <= 1; j++) {
@@ -251,8 +255,15 @@ public class InternalServerGenerator {
                             HodgePodgeCompat
                                 .preventChunkSimulation(params.mcServerLevel, chunkPos.x + i, chunkPos.z + j, true);
                         }
-                        ForgeChunkManager
-                            .forceChunk(DH_SERVER_GEN_TICKET, new ChunkCoordIntPair(chunkPos.x + i, chunkPos.z + j));
+                        if (!CubicChunksCompat.forceGenerationColumn(
+                            params.mcServerLevel,
+                            DH_SERVER_GEN_TICKET,
+                            chunkPos.x + i,
+                            chunkPos.z + j)) {
+                            ForgeChunkManager.forceChunk(
+                                DH_SERVER_GEN_TICKET,
+                                new ChunkCoordIntPair(chunkPos.x + i, chunkPos.z + j));
+                        }
                         loadChunkIfNotExists(provider, chunkPos.x + i, chunkPos.z + j);
                     }
                 }
@@ -265,12 +276,18 @@ public class InternalServerGenerator {
 
     private CompletableFuture<Void> releaseChunkToServer(WorldServer level, IDhServerLevel dhLevel, ChunkPos chunkPos) {
         return ForgeServerProxy.schedule(false, () -> {
-            ForgeChunkManager.unforceChunk(DH_SERVER_GEN_TICKET, new ChunkCoordIntPair(chunkPos.x, chunkPos.z));
+            if (!CubicChunksCompat.unforceGenerationColumn(level, DH_SERVER_GEN_TICKET, chunkPos.x, chunkPos.z)) {
+                ForgeChunkManager.unforceChunk(DH_SERVER_GEN_TICKET, new ChunkCoordIntPair(chunkPos.x, chunkPos.z));
+            }
             for (int i = -1; i <= 1; i++) {
                 for (int j = -1; j <= 1; j++) {
                     if (i != 0 || j != 0) {
-                        ForgeChunkManager
-                            .unforceChunk(DH_SERVER_GEN_TICKET, new ChunkCoordIntPair(chunkPos.x + i, chunkPos.z + j));
+                        if (!CubicChunksCompat
+                            .unforceGenerationColumn(level, DH_SERVER_GEN_TICKET, chunkPos.x + i, chunkPos.z + j)) {
+                            ForgeChunkManager.unforceChunk(
+                                DH_SERVER_GEN_TICKET,
+                                new ChunkCoordIntPair(chunkPos.x + i, chunkPos.z + j));
+                        }
                         // TODO: Remove pos to ignore maybe?
                     }
                 }

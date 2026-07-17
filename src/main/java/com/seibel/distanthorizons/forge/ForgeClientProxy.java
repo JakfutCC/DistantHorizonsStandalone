@@ -25,6 +25,7 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 
 import com.seibel.distanthorizons.MixinFlags;
 import com.seibel.distanthorizons.common.AbstractModInitializer;
+import com.seibel.distanthorizons.common.compat.CubicChunksCompat;
 import com.seibel.distanthorizons.common.render.openGl.GlDhRenderApiDefinition;
 import com.seibel.distanthorizons.common.util.ProxyUtil;
 import com.seibel.distanthorizons.common.wrappers.chunk.ChunkWrapper;
@@ -84,7 +85,9 @@ public class ForgeClientProxy implements AbstractModInitializer.IEventProxy {
                 .func_152344_a(() -> {
                     Chunk chunk = level.getChunkFromBlockCoords(event.x, event.z);
                     ChunkWrapper chunkWrapper = new ChunkWrapper(chunk, wrappedLevel);
-                    SharedApi.INSTANCE.applyChunkUpdate(chunkWrapper, wrappedLevel, true);
+                    if (chunkWrapper.isChunkReady()) {
+                        SharedApi.INSTANCE.applyChunkUpdate(chunkWrapper, wrappedLevel, true);
+                    }
                 });
         }
     }
@@ -96,6 +99,9 @@ public class ForgeClientProxy implements AbstractModInitializer.IEventProxy {
 
         World level = chunk.worldObj;
         if (level == null || !level.isRemote) {
+            return;
+        }
+        if (CubicChunksCompat.isCubicChunk(chunk)) {
             return;
         }
 

@@ -17,10 +17,14 @@ package com.seibel.distanthorizons.common.wrappers.chunk;
 import java.util.ArrayList;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.chunk.Chunk;
 
+import com.cardinalstar.cubicchunks.api.IColumn;
+import com.cardinalstar.cubicchunks.world.cube.Cube;
 import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
+import com.seibel.distanthorizons.common.compat.CubicChunksCompat;
 import com.seibel.distanthorizons.common.wrappers.block.BiomeWrapper;
 import com.seibel.distanthorizons.common.wrappers.block.BlockStateWrapper;
 import com.seibel.distanthorizons.common.wrappers.misc.MutableBlockPosWrapper;
@@ -51,6 +55,10 @@ public class ChunkWrapper implements IChunkWrapper {
     private final Chunk chunk;
     private final DhChunkPos chunkPos;
     private final ILevelWrapper wrappedLevel;
+    private final int inclusiveMinBuildHeight;
+    private final int exclusiveMaxBuildHeight;
+    private final Block[] cubicBlockSnapshot;
+    private final byte[] cubicMetadataSnapshot;
 
     private boolean isDhBlockLightCorrect = false;
     private boolean isDhSkyLightCorrect = false;
@@ -88,21 +96,91 @@ public class ChunkWrapper implements IChunkWrapper {
         this.chunk = other.chunk;
         this.chunkPos = new DhChunkPos(other.chunkPos.getX(), other.chunkPos.getZ());
         this.wrappedLevel = other.wrappedLevel;
+        this.inclusiveMinBuildHeight = other.inclusiveMinBuildHeight;
+        this.exclusiveMaxBuildHeight = other.exclusiveMaxBuildHeight;
         this.biomeList = other.biomeList;
+        this.cubicBlockSnapshot = other.cubicBlockSnapshot;
+        this.cubicMetadataSnapshot = other.cubicMetadataSnapshot;
+        this.minNonEmptyHeight = other.minNonEmptyHeight;
+        this.maxNonEmptyHeight = other.maxNonEmptyHeight;
 
-        this.solidHeightMap = null;
-        this.lightBlockingHeightMap = null;
+        if (other.solidHeightMap != null) {
+            this.solidHeightMap = new int[LodUtil.CHUNK_WIDTH][LodUtil.CHUNK_WIDTH];
+            this.lightBlockingHeightMap = new int[LodUtil.CHUNK_WIDTH][LodUtil.CHUNK_WIDTH];
+            for (int x = 0; x < LodUtil.CHUNK_WIDTH; x++) {
+                System.arraycopy(other.solidHeightMap[x], 0, this.solidHeightMap[x], 0, LodUtil.CHUNK_WIDTH);
+                System.arraycopy(
+                    other.lightBlockingHeightMap[x],
+                    0,
+                    this.lightBlockingHeightMap[x],
+                    0,
+                    LodUtil.CHUNK_WIDTH);
+            }
+        } else {
+            this.solidHeightMap = null;
+            this.lightBlockingHeightMap = null;
+        }
     }
 
     public ChunkWrapper(Chunk chunk, ILevelWrapper wrappedLevel) {
         this.chunk = chunk;
         this.wrappedLevel = wrappedLevel;
         this.chunkPos = new DhChunkPos(chunk.xPosition, chunk.zPosition);
+        this.inclusiveMinBuildHeight = getInclusiveMinBuildHeight(chunk);
+        this.exclusiveMaxBuildHeight = getExclusiveMaxBuildHeight(chunk);
 
         biomeList = fillBiomeMap();
 
-        this.solidHeightMap = null;
-        this.lightBlockingHeightMap = null;
+        if (CubicChunksCompat.isCubicChunk(chunk)) {
+            this.solidHeightMap = new int[LodUtil.CHUNK_WIDTH][LodUtil.CHUNK_WIDTH];
+            this.lightBlockingHeightMap = new int[LodUtil.CHUNK_WIDTH][LodUtil.CHUNK_WIDTH];
+            int minHeight = this.getInclusiveMinBuildHeight();
+            int height = this.getHeight();
+            this.cubicBlockSnapshot = new Block[height * LodUtil.CHUNK_WIDTH * LodUtil.CHUNK_WIDTH];
+            this.cubicMetadataSnapshot = new byte[this.cubicBlockSnapshot.length];
+            this.snapshotLoadedCubes((IColumn) chunk, minHeight, minHeight + height);
+            int[] nonEmptyRange = CubicChunksCompat
+                .getNonEmptyHeightRange(chunk, this.inclusiveMinBuildHeight, this.exclusiveMaxBuildHeight);
+            this.minNonEmptyHeight = nonEmptyRange[0];
+            this.maxNonEmptyHeight = nonEmptyRange[1];
+        } else {
+            this.solidHeightMap = null;
+            this.lightBlockingHeightMap = null;
+            this.cubicBlockSnapshot = null;
+            this.cubicMetadataSnapshot = null;
+        }
+    }
+
+    private void snapshotLoadedCubes(IColumn column, int minHeight, int maxHeight) {
+        for (Cube cube : column.getLoadedCubes()) {
+            int cubeMinY = cube.getY() << 4;
+            int startY = Math.max(minHeight, cubeMinY);
+            int endY = Math.min(maxHeight, cubeMinY + 16);
+            for (int y = startY; y < endY; y++) {
+                for (int x = 0; x < LodUtil.CHUNK_WIDTH; x++) {
+                    for (int z = 0; z < LodUtil.CHUNK_WIDTH; z++) {
+                        int index = this.getSnapshotIndex(x, y, z);
+                        this.cubicBlockSnapshot[index] = cube.getBlock(x, y, z);
+                        this.cubicMetadataSnapshot[index] = (byte) cube.getBlockMetadata(x, y, z);
+                    }
+                }
+            }
+        }
+    }
+
+    private int getSnapshotIndex(int relX, int y, int relZ) {
+        return ((y - this.inclusiveMinBuildHeight) * LodUtil.CHUNK_WIDTH * LodUtil.CHUNK_WIDTH)
+            + (relX * LodUtil.CHUNK_WIDTH)
+            + relZ;
+    }
+
+    private Block getSnapshotBlock(int relX, int y, int relZ) {
+        Block block = this.cubicBlockSnapshot[this.getSnapshotIndex(relX, y, relZ)];
+        return block == null ? Blocks.air : block;
+    }
+
+    private int getSnapshotMetadata(int relX, int y, int relZ) {
+        return this.cubicMetadataSnapshot[this.getSnapshotIndex(relX, y, relZ)] & 0xFF;
     }
 
     // =========//
@@ -115,25 +193,25 @@ public class ChunkWrapper implements IChunkWrapper {
     }
 
     public static int getHeight(Chunk chunk) {
-        return 255;
+        return getExclusiveMaxBuildHeight(chunk) - getInclusiveMinBuildHeight(chunk);
     }
 
     @Override
     public int getInclusiveMinBuildHeight() {
-        return getInclusiveMinBuildHeight(this.chunk);
+        return this.inclusiveMinBuildHeight;
     }
 
     public static int getInclusiveMinBuildHeight(Chunk chunk) {
-        return 0;
+        return CubicChunksCompat.isCubicChunk(chunk) ? CubicChunksCompat.getMinHeight(chunk.worldObj) : 0;
     }
 
     @Override
     public int getExclusiveMaxBuildHeight() {
-        return getExclusiveMaxBuildHeight(this.chunk);
+        return this.exclusiveMaxBuildHeight;
     }
 
     public static int getExclusiveMaxBuildHeight(Chunk chunk) {
-        return 256;
+        return CubicChunksCompat.isCubicChunk(chunk) ? CubicChunksCompat.getMaxHeight(chunk.worldObj) : 256;
     }
 
     @Override
@@ -142,8 +220,8 @@ public class ChunkWrapper implements IChunkWrapper {
             return this.minNonEmptyHeight;
         }
 
-        return 0;
-        // return this.chunk.heightMapMinimum; // TODO?
+        this.calculateNonEmptyHeightRange();
+        return this.minNonEmptyHeight;
     }
 
     @Override
@@ -152,7 +230,17 @@ public class ChunkWrapper implements IChunkWrapper {
             return this.maxNonEmptyHeight;
         }
 
-        return 255; // TODO
+        this.calculateNonEmptyHeightRange();
+        return this.maxNonEmptyHeight;
+    }
+
+    private void calculateNonEmptyHeightRange() {
+        if (CubicChunksCompat.isCubicChunk(this.chunk)) {
+            throw new IllegalStateException("Cubic chunk height range was not captured with its block snapshot");
+        } else {
+            this.minNonEmptyHeight = 0;
+            this.maxNonEmptyHeight = 255;
+        }
     }
 
     private int getChunkSectionMinHeight(int index) {
@@ -161,10 +249,6 @@ public class ChunkWrapper implements IChunkWrapper {
 
     @Override
     public void createDhHeightMaps() {
-        // re-calculate the min/max heights for consistency (during world gen these may be wrong)
-        this.minNonEmptyHeight = Integer.MIN_VALUE;
-        this.maxNonEmptyHeight = Integer.MAX_VALUE;
-
         // recalculate heightmaps if needed
         if (this.solidHeightMap != null) {
             for (int x = 0; x < LodUtil.CHUNK_WIDTH; x++) {
@@ -205,19 +289,9 @@ public class ChunkWrapper implements IChunkWrapper {
 
     @Override
     public int getSolidHeightMapValue(int xRel, int zRel) {
-        return 255;
-        /*
-         * this.throwIndexOutOfBoundsIfRelativePosOutsideChunkBounds(xRel, zRel);
-         * // will be null if we want to use MC heightmaps
-         * if (this.solidHeightMap == null)
-         * {
-         * return this.chunk.getHeightValue(xRel, zRel); // TODO?
-         * }
-         * else
-         * {
-         * return this.solidHeightMap[xRel][zRel];
-         * }
-         */
+        this.throwIndexOutOfBoundsIfRelativePosOutsideChunkBounds(xRel, zRel);
+        return this.solidHeightMap == null ? this.chunk.getHeightValue(xRel, zRel) - 1
+            : this.solidHeightMap[xRel][zRel];
     }
 
     @Override
@@ -225,7 +299,7 @@ public class ChunkWrapper implements IChunkWrapper {
         this.throwIndexOutOfBoundsIfRelativePosOutsideChunkBounds(xRel, zRel);
 
         if (this.lightBlockingHeightMap == null) {
-            return this.chunk.getHeightValue(xRel, zRel); // TODO
+            return this.chunk.getHeightValue(xRel, zRel) - 1;
         } else {
             return this.lightBlockingHeightMap[xRel][zRel];
         }
@@ -247,8 +321,10 @@ public class ChunkWrapper implements IChunkWrapper {
         this.throwIndexOutOfBoundsIfRelativePosOutsideChunkBounds(relX, relY, relZ);
 
         // TODO copy into pooled array, this isn't thread safe and can cause MC to throw errors if the chunk is loaded
-        final Block block = this.chunk.getBlock(relX, relY, relZ);
-        final int meta = this.chunk.getBlockMetadata(relX, relY, relZ);
+        final Block block = this.cubicBlockSnapshot == null ? this.chunk.getBlock(relX, relY, relZ)
+            : this.getSnapshotBlock(relX, relY, relZ);
+        final int meta = this.cubicMetadataSnapshot == null ? this.chunk.getBlockMetadata(relX, relY, relZ)
+            : this.getSnapshotMetadata(relX, relY, relZ);
         return BlockStateWrapper.fromBlockAndMeta(block, meta, this.wrappedLevel);
     }
 
@@ -257,8 +333,10 @@ public class ChunkWrapper implements IChunkWrapper {
         IBlockStateWrapper guess) {
         this.throwIndexOutOfBoundsIfRelativePosOutsideChunkBounds(relX, relY, relZ);
 
-        final Block block = this.chunk.getBlock(relX, relY, relZ);
-        final int meta = this.chunk.getBlockMetadata(relX, relY, relZ);
+        final Block block = this.cubicBlockSnapshot == null ? this.chunk.getBlock(relX, relY, relZ)
+            : this.getSnapshotBlock(relX, relY, relZ);
+        final int meta = this.cubicMetadataSnapshot == null ? this.chunk.getBlockMetadata(relX, relY, relZ)
+            : this.getSnapshotMetadata(relX, relY, relZ);
         return BlockStateWrapper.fromBlockAndMeta(block, meta, this.wrappedLevel, guess);
     }
 
@@ -488,9 +566,11 @@ public class ChunkWrapper implements IChunkWrapper {
 
             for (int x = 0; x < 16; x++) {
                 for (int z = 0; z < 16; z++) {
-                    for (int y = 0; y < 256; y++) {
-                        Block block = chunk.getBlock(x, y, z);
-                        int meta = chunk.getBlockMetadata(x, y, z);
+                    for (int y = this.getInclusiveMinBuildHeight(); y < this.getExclusiveMaxBuildHeight(); y++) {
+                        Block block = this.cubicBlockSnapshot == null ? chunk.getBlock(x, y, z)
+                            : this.getSnapshotBlock(x, y, z);
+                        int meta = this.cubicMetadataSnapshot == null ? chunk.getBlockMetadata(x, y, z)
+                            : this.getSnapshotMetadata(x, y, z);
                         if (BlockStateWrapper.getLightEmission(block, meta) > 0) {
                             this.blockLightPosList
                                 .add(new DhBlockPos(x + chunkPos.getMinBlockX(), y, z + chunkPos.getMinBlockZ()));
@@ -514,7 +594,7 @@ public class ChunkWrapper implements IChunkWrapper {
     }
 
     public boolean isChunkReady() {
-        return chunk.isTerrainPopulated && chunk.isLightPopulated;
+        return CubicChunksCompat.isGenerationColumnReady(this.chunk);
     }
 
     // @Override
